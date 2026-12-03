@@ -605,7 +605,7 @@ int main(int argc, char *argv[])
     printf("\n***** CACHE SIMULATION RESULTS *****\n\n");
     printf("%-24s%llu  (%llu addresses)\n", "Total Cache Accesses:", total_accesses, total_addresses);
     printf("%-24s%llu\n", "--- Instruction Bytes:", total_instruction_bytes);
-    printf("%-24s%llu\n", "--- SrcDest Bytes:", total_src_dst_bytes);
+    printf("%-24s%llu\n", "--- SrcDst Bytes:", total_src_dst_bytes);
 
     // Print cache hit and miss rate
     printf("\n***** *****  CACHE HIT & MISS RATE:  ***** *****\n\n");
