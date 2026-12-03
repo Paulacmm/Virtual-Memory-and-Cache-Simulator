@@ -790,6 +790,18 @@ int main(int argc, char *argv[])
     printf("%-24s%.4f%%\n", "Miss Rate:", miss_rate);
     printf("%-24s%.2f Cycles/Instruction  (%llu)\n", "CPI:", cpi, total_instructions);
 
+    // Calculate unused cache values
+    unsigned long long unused_cache_blocks = num_blocks - used_cache_blocks;
+    double unused_cache_KB = (implementation_size_KB * unused_cache_blocks) / num_blocks;
+    double unused_percentage = (100.0 * unused_cache_blocks) / num_blocks;
+    double waste = unused_cache_KB * cost_per_KB;
+    // Print unused cache values
+    printf("%-24s%.2f KB / %.2f KB = %.2f%% Waste: $%.2f/chip\n",
+        "Unused Cache Space:", unused_cache_KB,
+        implementation_size_KB, unused_percentage, waste);
+
+    printf("%-24s%llu / %d\n",
+        "Unused Cache Blocks:", unused_cache_blocks, num_blocks);
     cleanup_cache();
     return 0;
 }
