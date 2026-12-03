@@ -24,7 +24,8 @@ unsigned long long used_entries[3] = {0, 0, 0};
 
 // calculate page faults and cache cleaning
 
-typedef struct {
+typedef struct
+{
     int occupied;
     int process_id;
     unsigned int virtual_page;
@@ -40,6 +41,11 @@ int next_victim_page = 0;
 unsigned long long total_page_faults = 0;
 unsigned long long cache_invalidation_requests = 0;
 
+unsigned long long total_cycles = 0;
+unsigned long long total_instructions = 0;
+unsigned long long total_instruction_bytes = 0;
+unsigned long long total_src_dst_bytes = 0;
+
 // cache module can register this function later
 void (*cache_invalidator)(int physical_page) = NULL;
 
@@ -50,7 +56,8 @@ void set_cache_invalidator(void (*callback)(int))
 
 void invalidate_page_cache(int physical_page)
 {
-    if (cache_invalidator != NULL) {
+    if (cache_invalidator != NULL)
+    {
         cache_invalidator(physical_page);
         cache_invalidation_requests++;
     }
@@ -60,7 +67,8 @@ int initialize_physical_pages(int total_pages, int system_pages)
 {
     if (total_pages <= 0 ||
         system_pages < 0 ||
-        system_pages >= total_pages) {
+        system_pages >= total_pages)
+    {
         return 0;
     }
 
@@ -70,7 +78,8 @@ int initialize_physical_pages(int total_pages, int system_pages)
     free_page_stack =
         malloc((size_t)total_pages * sizeof(int));
 
-    if (physical_page_owners == NULL || free_page_stack == NULL) {
+    if (physical_page_owners == NULL || free_page_stack == NULL)
+    {
         free(physical_page_owners);
         free(free_page_stack);
         physical_page_owners = NULL;
@@ -83,7 +92,8 @@ int initialize_physical_pages(int total_pages, int system_pages)
     free_page_count = 0;
 
     // add all user-available physical pages to the free pool
-    for (int p = total_pages - 1; p >= system_pages; p--) {
+    for (int p = total_pages - 1; p >= system_pages; p--)
+    {
         free_page_stack[free_page_count++] = p;
     }
 
@@ -94,7 +104,8 @@ int allocate_physical_page(int process_id, unsigned int virtual_page)
 {
     if (physical_page_owners == NULL ||
         process_id < 0 || process_id >= 3 ||
-        free_page_count == 0) {
+        free_page_count == 0)
+    {
         return -1;
     }
 
@@ -111,20 +122,24 @@ int handle_page_fault(int process_id, unsigned int virtual_page)
 {
     if (physical_page_owners == NULL ||
         process_id < 0 || process_id >= 3 ||
-        free_page_count != 0) {
+        free_page_count != 0)
+    {
         return -1;
     }
 
     int user_pages = total_physical_pages - system_page_count;
 
-    for (int attempt = 0; attempt < user_pages; attempt++) {
+    for (int attempt = 0; attempt < user_pages; attempt++)
+    {
         int victim = next_victim_page++;
 
-        if (next_victim_page >= total_physical_pages) {
+        if (next_victim_page >= total_physical_pages)
+        {
             next_victim_page = system_page_count;
         }
 
-        if (!physical_page_owners[victim].occupied) {
+        if (!physical_page_owners[victim].occupied)
+        {
             continue;
         }
 
@@ -142,6 +157,7 @@ int handle_page_fault(int process_id, unsigned int virtual_page)
         physical_page_owners[victim].virtual_page = virtual_page;
 
         total_page_faults++;
+        total_cycles += 100;
 
         return victim;
     }
@@ -152,13 +168,16 @@ int handle_page_fault(int process_id, unsigned int virtual_page)
 void release_process_pages(int process_id)
 {
     if (physical_page_owners == NULL ||
-        process_id < 0 || process_id >= 3) {
+        process_id < 0 || process_id >= 3)
+    {
         return;
     }
 
-    for (int p = system_page_count; p < total_physical_pages; p++) {
+    for (int p = system_page_count; p < total_physical_pages; p++)
+    {
         if (!physical_page_owners[p].occupied ||
-            physical_page_owners[p].process_id != process_id) {
+            physical_page_owners[p].process_id != process_id)
+        {
             continue;
         }
 
@@ -183,8 +202,8 @@ void cleanup_physical_pages(void)
     free_page_count = 0;
 }
 
-
-int setup_page_tables(int count, int num_physical_pages, int num_system_pages){
+int setup_page_tables(int count, int num_physical_pages, int num_system_pages)
+{
     (void)num_system_pages;
     total_physical_pages = num_physical_pages;
 
@@ -193,8 +212,8 @@ int setup_page_tables(int count, int num_physical_pages, int num_system_pages){
     {
         page_tables[i] = calloc(PAGE_TABLE_ENTRIES, sizeof(PageTableEntry));
         ever_mapped[i] = calloc(PAGE_TABLE_ENTRIES, sizeof(unsigned char));
-        
-        if (page_tables[i] == NULL || ever_mapped[i] == NULL )
+
+        if (page_tables[i] == NULL || ever_mapped[i] == NULL)
         {
             printf("Error. Could not allocate the page table for process %d\n", i);
             return -1;
@@ -219,38 +238,39 @@ int process_memory_access(int a, unsigned int v, int c)
     unsigned int first_page = v / PAGE_SIZE;
     uint64_t end_address = (uint64_t)v + (uint64_t)c - 1;
 
-    if (end_address > UINT32_MAX) {
-     fprintf(stderr, "Error. Access exceeds 32-bit address space.\n");
+    if (end_address > UINT32_MAX)
+    {
+        fprintf(stderr, "Error. Access exceeds 32-bit address space.\n");
         exit(1);
     }
 
     uint64_t last_page = end_address / PAGE_SIZE;
 
     // access may span two virtual pages
-    for (uint64_t i = first_page; i <= last_page; i++)    {
+    for (uint64_t i = first_page; i <= last_page; i++)
+    {
         if (i >= PAGE_TABLE_ENTRIES)
         {
             printf("Error. Virtual address is outside the supported page table.\n");
             exit(1);
         }
 
-        
         if (page_tables[a][i].valid == 1)
         {
             // existing virtual page mapping
             page_table_hits++;
-        }   
+        }
         else
         {
-         //  try an available physical page first
+            //  try an available physical page first
             int physical_page = allocate_physical_page(a, i);
 
             if (physical_page >= 0)
             {
                 pages_from_free++;
             }
-        else
-         {
+            else
+            {
                 // if no free pages: replace an occupied page
                 physical_page = handle_page_fault(a, i);
 
@@ -261,8 +281,9 @@ int process_memory_access(int a, unsigned int v, int c)
                 }
             }
 
-            //Count each unique virtual page only once, even if evicted/reloaded
-            if (!ever_mapped[a][i]) {
+            // Count each unique virtual page only once, even if evicted/reloaded
+            if (!ever_mapped[a][i])
+            {
                 ever_mapped[a][i] = 1;
                 used_entries[a]++;
             }
@@ -270,7 +291,6 @@ int process_memory_access(int a, unsigned int v, int c)
             page_tables[a][i].physical_page = physical_page;
             page_tables[a][i].valid = 1;
         }
-
     }
 
     return 0;
@@ -311,7 +331,6 @@ void run_simulation(char *files[], int count, int inst_per_time)
                     file_completed[current_process] = 1;
                     fclose(fp[current_process]);
                     active_processes--;
-                    // TODO: Free the proccess
                     free_process(current_process);
                     break;
                 }
@@ -325,19 +344,23 @@ void run_simulation(char *files[], int count, int inst_per_time)
 
                 if (sscanf(line1, "EIP (%d): %x", &inst_length, &start_address) == 2)
                 {
-                    // TODO: access the address on the page table
+                    total_instructions++;
+                    total_instruction_bytes += inst_length;
+                    total_cycles += 2;
                     process_memory_access(current_process, start_address, inst_length);
                 }
                 if (sscanf(line2, "dstM: %x %s srcM: %x %s", &destM, destval, &srcM, srcval) == 4)
                 {
                     if (destM != 0 && strcmp(destval, "--------") != 0)
                     {
-                        // TODO: access the address on the page table
+                        total_src_dst_bytes += 4;
+                        total_cycles += 1;
                         process_memory_access(current_process, destM, 4);
                     }
                     if (srcM != 0 && strcmp(srcval, "--------") != 0)
                     {
-                        // TODO: access the address on the page table
+                        total_src_dst_bytes += 4;
+                        total_cycles += 1;
                         process_memory_access(current_process, srcM, 4);
                     }
                 }
@@ -505,8 +528,10 @@ int main(int argc, char *argv[])
     printf("%-33s%d bytes\n", "Total RAM for Page Table: ", total_page_table_ram);
 
     // Setup the page tables before reading the trace files
-    if (setup_page_tables(count, num_physical_pages, num_system_pages) != 0){
-        for (int i = 0; i < count; i++){
+    if (setup_page_tables(count, num_physical_pages, num_system_pages) != 0)
+    {
+        for (int i = 0; i < count; i++)
+        {
             free(page_tables[i]);
         }
         return 1;
@@ -516,7 +541,8 @@ int main(int argc, char *argv[])
     {
         fprintf(stderr, "Error. Could not initialize physical pages.\n");
 
-        for (int i = 0; i < count; i++) {
+        for (int i = 0; i < count; i++)
+        {
             free(page_tables[i]);
         }
 
@@ -531,23 +557,24 @@ int main(int argc, char *argv[])
     printf("%-33s%d\n", "Physical Pages Used By SYSTEM:", num_system_pages);
     printf("%-33s%d\n", "Pages Available to User:", num_physical_pages - num_system_pages);
     printf("\n%-33s%llu\n", "Virtual Pages Mapped:",
-        page_table_hits + pages_from_free + total_page_faults);
+           page_table_hits + pages_from_free + total_page_faults);
 
     printf("        ------------------------------\n");
     printf("%-33s%llu\n", "        Page Table Hits:", page_table_hits);
     printf("%-33s%llu\n", "        Pages from Free:", pages_from_free);
-    printf("%-33s%llu\n", "        Total Page Faults:", total_page_faults);     
+    printf("%-33s%llu\n", "        Total Page Faults:", total_page_faults);
 
-    //Milestone #2: report historical page-table usage per process
-    //Match assignment example: each process has 512K entries;
-    //wasted bytes = total allocated bytes - ceil(used entries * bits / 8).
+    // Milestone #2: report historical page-table usage per process
+    // Match assignment example: each process has 512K entries;
+    // wasted bytes = total allocated bytes - ceil(used entries * bits / 8).
     printf("\nPage Table Usage Per Process:\n");
     printf("-----------------------------\n");
 
-    unsigned long long table_bytes = 
+    unsigned long long table_bytes =
         ((unsigned long long)PAGE_TABLE_ENTRIES * page_table_entry_size) / 8;
 
-    for (int i = 0; i < count; i++) {
+    for (int i = 0; i < count; i++)
+    {
         unsigned long long used_bytes =
             (used_entries[i] * (unsigned long long)page_table_entry_size + 7) / 8;
 
@@ -556,17 +583,33 @@ int main(int argc, char *argv[])
         printf("[%d] %s:\n", i, files[i]);
 
         printf("        Used Page Table Entries: %llu (%.2f%%)\n",
-            used_entries[i],
-            100.0 * used_entries[i] / PAGE_TABLE_ENTRIES);
+               used_entries[i],
+               100.0 * used_entries[i] / PAGE_TABLE_ENTRIES);
 
         printf("        Page Table Wasted: %llu bytes\n\n", wasted_bytes);
     }
-    
+
     cleanup_physical_pages();
 
-    for (int i = 0; i < count; i++){
+    for (int i = 0; i < count; i++)
+    {
         free(page_tables[i]);
         free(ever_mapped[i]);
     }
+
+    double cpi = (total_instructions > 0) ? ((double)total_cycles / total_instructions) : 0.0;
+    unsigned long long total_addresses = total_instructions + (total_src_dst_bytes / 4);
+    unsigned long long total_accesses = 0; // Calculate the total accesses
+
+    // Print cache simulation results
+    printf("\n***** CACHE SIMULATION RESULTS *****\n\n");
+    printf("%-24s%llu  (%llu addresses)\n", "Total Cache Accesses:", total_accesses, total_addresses);
+    printf("%-24s%llu\n", "--- Instruction Bytes:", total_instruction_bytes);
+    printf("%-24s%llu\n", "--- SrcDest Bytes:", total_src_dst_bytes);
+
+    // Print cache hit and miss rate
+    printf("\n***** *****  CACHE HIT & MISS RATE:  ***** *****\n\n");
+    printf("%-24s%.2f Cycles/Instruction  (%llu)\n", "CPI:", cpi, total_instructions);
+
     return 0;
 }
