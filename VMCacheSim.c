@@ -63,6 +63,152 @@ void invalidate_page_cache(int physical_page)
     }
 }
 
+
+// Each cache block represents one cache line (not one byte).
+typedef struct
+{
+    int valid;
+    int ever_used;
+    unsigned int tag;
+} CacheBlock;
+
+CacheBlock *cache_blocks = NULL;
+int *next_cache_way = NULL;
+int cache_block_size = 0;
+int cache_associativity = 0;
+int cache_num_sets = 0;
+int cache_random_replacement = 0;
+
+unsigned long long total_cache_accesses = 0;
+unsigned long long cache_hits = 0;
+unsigned long long cache_misses = 0;
+unsigned long long compulsory_misses = 0;
+unsigned long long conflict_misses = 0;
+unsigned long long used_cache_blocks = 0;
+
+int initialize_cache(int num_blocks, int block_size, int associativity, int random_replacement)
+{
+    if (num_blocks <= 0 || block_size <= 0 || associativity <= 0 ||
+        num_blocks % associativity != 0)
+    {
+        return 0;
+    }
+
+    cache_blocks = calloc((size_t)num_blocks, sizeof(CacheBlock));
+    cache_num_sets = num_blocks / associativity;
+    next_cache_way = calloc((size_t)cache_num_sets, sizeof(int));
+
+    if (cache_blocks == NULL || next_cache_way == NULL)
+    {
+        free(cache_blocks);
+        free(next_cache_way);
+        cache_blocks = NULL;
+        next_cache_way = NULL;
+        return 0;
+    }
+
+    cache_block_size = block_size;
+    cache_associativity = associativity;
+    cache_random_replacement = random_replacement;
+    return 1;
+}
+
+void access_cache_block(uint32_t physical_address)
+{
+    unsigned int block_number = physical_address / cache_block_size;
+    unsigned int set_index = block_number % cache_num_sets;
+    unsigned int tag = block_number / cache_num_sets;
+    int first_way = set_index * cache_associativity;
+    int empty_way = -1;
+
+    total_cache_accesses++;
+
+    for (int way = 0; way < cache_associativity; way++)
+    {
+        CacheBlock *block = &cache_blocks[first_way + way];
+
+        if (block->valid && block->tag == tag)
+        {
+            cache_hits++;
+            total_cycles++;  // cache hit = 1 cycle
+            return;
+        }
+
+        if (!block->valid && empty_way == -1)
+        {
+            empty_way = way;
+        }
+    }
+
+    cache_misses++;
+    total_cycles += 4 * ((cache_block_size + 3) / 4);
+
+    int selected_way;
+    if (empty_way != -1)
+    {
+        compulsory_misses++;
+        selected_way = empty_way;
+    }
+    else
+    {
+        conflict_misses++;
+        if (cache_random_replacement)
+        {
+            selected_way = rand() % cache_associativity;
+        }
+        else
+        {
+            selected_way = next_cache_way[set_index];
+        }
+    }
+
+    CacheBlock *block = &cache_blocks[first_way + selected_way];
+    if (!block->ever_used)
+    {
+        block->ever_used = 1;
+        used_cache_blocks++;
+    }
+    block->valid = 1;
+    block->tag = tag;
+
+    if (!cache_random_replacement)
+    {
+        next_cache_way[set_index] = (selected_way + 1) % cache_associativity;
+    }
+}
+
+// A page can be freed or replaced; old physical cache entries must be invalidated.
+void invalidate_cache_page(int physical_page)
+{
+    uint64_t page_start = (uint64_t)physical_page * PAGE_SIZE;
+
+    for (uint64_t address = page_start; address < page_start + PAGE_SIZE;
+         address += cache_block_size)
+    {
+        unsigned int block_number = (unsigned int)(address / cache_block_size);
+        unsigned int set_index = block_number % cache_num_sets;
+        unsigned int tag = block_number / cache_num_sets;
+        int first_way = set_index * cache_associativity;
+
+        for (int way = 0; way < cache_associativity; way++)
+        {
+            CacheBlock *block = &cache_blocks[first_way + way];
+            if (block->valid && block->tag == tag)
+            {
+                block->valid = 0;
+            }
+        }
+    }
+}
+
+void cleanup_cache(void)
+{
+    free(cache_blocks);
+    free(next_cache_way);
+    cache_blocks = NULL;
+    next_cache_way = NULL;
+}
+
 int initialize_physical_pages(int total_pages, int system_pages)
 {
     if (total_pages <= 0 ||
@@ -290,6 +436,23 @@ int process_memory_access(int a, unsigned int v, int c)
 
             page_tables[a][i].physical_page = physical_page;
             page_tables[a][i].valid = 1;
+        }
+        // Processing each page immediately also handles accesses crossing pages.
+        uint64_t page_start = i * PAGE_SIZE;
+        uint64_t start = (v > page_start) ? v : page_start;
+        uint64_t end = ((uint64_t)v + c < page_start + PAGE_SIZE)
+                           ? (uint64_t)v + c : page_start + PAGE_SIZE;
+        uint64_t physical_start =
+            (uint64_t)page_tables[a][i].physical_page * PAGE_SIZE +
+            (start - page_start);
+
+        // Every distinct block crossed counts as another access, not every byte.
+        uint64_t first_block = physical_start / cache_block_size;
+        uint64_t last_block = (physical_start + (end - start) - 1) / cache_block_size;
+
+        for (uint64_t block = first_block; block <= last_block; block++)
+        {
+            access_cache_block((uint32_t)(block * cache_block_size));
         }
     }
 
@@ -549,6 +712,14 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    // initialize cache before processing the traces.
+    if (!initialize_cache(num_blocks, block_size, associativity, strcmp(rep_policy, "Random") == 0))
+    {
+        fprintf(stderr, "Error. Could not initialize cache.\n");
+        return 1;
+    }
+    set_cache_invalidator(invalidate_cache_page);
+
     // Virtual memory simulation
     run_simulation(files, count, inst_per_time);
 
@@ -599,17 +770,26 @@ int main(int argc, char *argv[])
 
     double cpi = (total_instructions > 0) ? ((double)total_cycles / total_instructions) : 0.0;
     unsigned long long total_addresses = total_instructions + (total_src_dst_bytes / 4);
-    unsigned long long total_accesses = 0; // Calculate the total accesses
+    unsigned long long total_accesses = total_cache_accesses; // Calculate the total accesses
 
     // Print cache simulation results
     printf("\n***** CACHE SIMULATION RESULTS *****\n\n");
     printf("%-24s%llu  (%llu addresses)\n", "Total Cache Accesses:", total_accesses, total_addresses);
     printf("%-24s%llu\n", "--- Instruction Bytes:", total_instruction_bytes);
     printf("%-24s%llu\n", "--- SrcDst Bytes:", total_src_dst_bytes);
+    printf("%-24s%llu\n", "Cache Hits:", cache_hits);
+    printf("%-24s%llu\n", "Cache Misses:", cache_misses);
+    printf("%-24s%llu\n", "--- Compulsory Misses:", compulsory_misses);
+    printf("%-24s%llu\n", "--- Conflict Misses:", conflict_misses);
 
     // Print cache hit and miss rate
     printf("\n***** *****  CACHE HIT & MISS RATE:  ***** *****\n\n");
+    double hit_rate = total_accesses > 0 ? 100.0 * cache_hits / total_accesses : 0.0;
+    double miss_rate = total_accesses > 0 ? 100.0 * cache_misses / total_accesses : 0.0;
+    printf("%-24s%.4f%%\n", "Hit Rate:", hit_rate);
+    printf("%-24s%.4f%%\n", "Miss Rate:", miss_rate);
     printf("%-24s%.2f Cycles/Instruction  (%llu)\n", "CPI:", cpi, total_instructions);
 
+    cleanup_cache();
     return 0;
 }
