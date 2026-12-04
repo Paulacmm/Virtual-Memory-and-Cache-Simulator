@@ -488,15 +488,24 @@ void run_simulation(char *files[], int count, int inst_per_time)
 
             while (inst_per_time == -1 || inst_count < inst_per_time)
             {
-                // Check if we have already read all the lines of a file
-                if (fgets(line1, sizeof(line1), fp[current_process]) == NULL || fgets(line2, sizeof(line2), fp[current_process]) == NULL)
-                {
-                    file_completed[current_process] = 1;
-                    fclose(fp[current_process]);
-                    active_processes--;
-                    free_process(current_process);
-                    break;
-                }
+            // Skip empty lines before reading an instruction
+            char *result;
+            do
+            {
+                result = fgets(line1, sizeof(line1), fp[current_process]);
+            }
+            while (result != NULL && strncmp(line1, "EIP", 3) != 0);
+
+            // Check if we have already read all the lines of a file
+            if (result == NULL ||
+                fgets(line2, sizeof(line2), fp[current_process]) == NULL)
+            {
+                file_completed[current_process] = 1;
+                fclose(fp[current_process]);
+                active_processes--;
+                free_process(current_process);
+                break;
+            }
 
                 int inst_length;
                 unsigned int start_address;
